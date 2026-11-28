@@ -1,6 +1,10 @@
 ---
 export const prerender = false;
 import Layout from '../layouts/Layout.astro';
+import LunchDishes from '../components/LunchDishes.astro';
+import LunchWeek from '../components/LunchWeek.astro';
+import { formatMenuDate, hasDay, mondayOf, shiftDate, todayInBudapest, weekdayIndex, weekdayNames, type LunchWeek as Week } from '../lib/lunch-menu';
+import { getPublishedWeeks } from '../lib/lunch-menu-store';
 import { cfEnv } from '../lib/env';
 import { parseAllergens, ALLERGENS } from '../lib/allergens';
 
@@ -81,53 +85,33 @@ function slugify(s: string): string {
 
 // ===== OFFERS =====
 type WeeklySpecial = {
-  id: number;
   title: string;
   description: string;
   valid_from: string;
   valid_to: string;
-  is_active: number;
-};
-type DailyOffer = {
-  weekday: number;
-  soup_name: string | null;
-  main_name: string | null;
-  price_full: number;
-  price_main_only: number;
-  is_active: number;
 };
 
+const today = todayInBudapest();
+const currentMonday = mondayOf(today);
+const nextMonday = shiftDate(currentMonday, 7);
+const todayIndex = weekdayIndex(today);
+let weeks = new Map<string, Week>();
 let activeSpecial: WeeklySpecial | null = null;
-let todayDailyOffer: DailyOffer | null = null;
-// JS weekday: 0=Sunday, 1=Monday … 6=Saturday — same as D1 schema
-const todayWeekday = new Date().getDay();
-
 if (db) {
-  try {
-    const [sp, da] = await Promise.all([
-      // Active special whose date range covers today
-      db.prepare(`
-        SELECT * FROM weekly_specials
-        WHERE is_active = 1
-          AND date(valid_from) <= date('now')
-          AND date(valid_to)   >= date('now')
-        ORDER BY valid_from DESC
-        LIMIT 1
-      `).first<WeeklySpecial>(),
-      // Today's daily offer (if active)
-      db.prepare(
-        `SELECT * FROM daily_offers WHERE weekday = ? AND is_active = 1`
-      ).bind(todayWeekday).first<DailyOffer>(),
-    ]);
-    activeSpecial   = sp   ?? null;
-    todayDailyOffer = da   ?? null;
-  } catch { /* DB not yet initialised — offers stay null */ }
+  const [menu, special] = await Promise.allSettled([
+    getPublishedWeeks(db, currentMonday, nextMonday),
+    db.prepare(
+      "SELECT title, description, valid_from, valid_to FROM weekly_specials WHERE is_active = 1 AND date(valid_from) <= ? AND date(valid_to) >= ? ORDER BY valid_from DESC, id DESC LIMIT 1"
+    ).bind(today, today).first<WeeklySpecial>(),
+  ]);
+  if (menu.status === 'fulfilled') weeks = menu.value;
+  else console.error('[lunch menu] Published menu query failed', menu.reason);
+  if (special.status === 'fulfilled') activeSpecial = special.value;
 }
-
-// Format daily offer description lines for display
-const DAY_HU = ['Vasárnap','Hétfő','Kedd','Szerda','Csütörtök','Péntek','Szombat'];
-/** Format a price as Hungarian-style thousands: 1990 → "1 990" */
-const fmtPrice = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const currentMenu = weeks.get(currentMonday);
+const nextMenu = weeks.get(nextMonday);
+const candidate = currentMenu?.[todayIndex];
+const dailyMenu = candidate && hasDay(candidate) ? candidate : null;
 
 function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }[] {
   const seen = new Map<string | null, MenuItem[]>();
@@ -181,7 +165,7 @@ function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }
       <p class="hero-sub">Házias magyar konyha hangulatos kertben — pergola, kemence és igazi<br>családi vendéglátás 1957 óta.</p>
       <div class="hero-btns">
         <a class="btn btn-gold" href="#foglalas">Asztalfoglalás</a>
-        <a class="btn btn-cream" href="#ajanlat">Napi menü</a>
+        <a class="btn btn-cream" href="#napi-menu">Napi menü</a>
         <a class="btn btn-ghost" href="#etlap">Étlap megtekintése</a>
       </div>
     </div>
@@ -363,52 +347,24 @@ function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }
   <section class="offer" id="ajanlat">
     <div class="offer-text">
       <div class="eyebrow eyebrow-light">Aktuális</div>
-      {activeSpecial ? (
-        <>
-          <h2>{activeSpecial.title}</h2>
+      <h2>Heti menü</h2>
+      {currentMenu && <LunchWeek week={currentMenu} start={currentMonday} title="Ezen a héten" expanded />}
+      {nextMenu && <LunchWeek week={nextMenu} start={nextMonday} title="Következő hét" expanded={!currentMenu} />}
+      {!currentMenu && !nextMenu && <p>A heti menü még nincs közzétéve.</p>}
+      {activeSpecial && (
+        <article class="offer-special">
+          <h3>{activeSpecial.title}</h3>
           <p class="offer-desc">{activeSpecial.description}</p>
-          {(activeSpecial.valid_from || activeSpecial.valid_to) && (
-            <p class="offer-validity">
-              Érvényes: {activeSpecial.valid_from} – {activeSpecial.valid_to}
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          <h2>Heti ajánlatunk</h2>
-          <p>Minden héten friss ajánlatok és napi menü. Nézd meg az e heti kínálatot, és foglalj asztalt vagy rendelj házhoz!</p>
-        </>
+          <p class="offer-validity">Érvényes: {activeSpecial.valid_from} – {activeSpecial.valid_to}</p>
+        </article>
       )}
-      <a class="btn btn-gold" href="https://www.facebook.com/kalocsaekvendegloje" target="_blank" rel="noopener">Heti menü &amp; Facebook</a>
+      <a class="btn btn-gold" href="https://www.facebook.com/kalocsaekvendegloje" target="_blank" rel="noopener">Facebook-oldalunk</a>
     </div>
-    <div class="daily-card">
-      <div class="daily-head">
-        <span class="daily-dot" aria-hidden="true"></span>Napi ajánlat
-      </div>
-      {todayDailyOffer ? (
-        <>
-          <p class="daily-sub">{DAY_HU[todayWeekday]} · 11:00–15:00</p>
-          <ul class="daily-list">
-            {todayDailyOffer.soup_name && (
-              <li class="daily-dish"><span>🍲 Leves</span><strong>{todayDailyOffer.soup_name}</strong></li>
-            )}
-            {todayDailyOffer.main_name && (
-              <li class="daily-dish"><span>🍽️ Főétel</span><strong>{todayDailyOffer.main_name}</strong></li>
-            )}
-            <li><span>Leves + főétel</span><strong>{fmtPrice(todayDailyOffer.price_full)} Ft</strong></li>
-            <li><span>Csak főétel</span><strong>{fmtPrice(todayDailyOffer.price_main_only)} Ft</strong></li>
-          </ul>
-        </>
-      ) : (
-        <>
-          <p class="daily-sub">Hétköznap 11:00–15:00</p>
-          <ul class="daily-list">
-            <li><span>Leves + főétel</span><strong>1 990 Ft</strong></li>
-            <li><span>Csak főétel</span><strong>1 590 Ft</strong></li>
-          </ul>
-          <p class="daily-note">Az aktuális napi menüt keresse Facebook-oldalunkon, vagy hívjon minket.</p>
-        </>
-      )}
+    <div class="daily-card" id="napi-menu">
+      <h3 class="daily-head"><span class="daily-dot" aria-hidden="true"></span>Napi menü</h3>
+      <p class="daily-sub">{weekdayNames[todayIndex]} · <time datetime={today}>{formatMenuDate(today)}</time></p>
+      {dailyMenu ? <LunchDishes day={dailyMenu} /> : <p class="daily-note">A mai menü még nincs közzétéve.</p>}
+      <a class="btn btn-gold" href="tel:+36707720291">{dailyMenu ? 'Rendelés telefonon' : 'Érdeklődés telefonon'}</a>
     </div>
   </section>
 
@@ -434,7 +390,7 @@ function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }
 
     <!-- Ajánlatkérő form (kinyíló) -->
     <div class="rendezv-panel" id="rendezv-panel" aria-hidden="true">
-      <form class="rendezv-form" id="rendezv-form" novalidate>
+      <form class="rendezv-form" id="rendezv-form" method="post" action="/api/inquiries">
         <div class="rf-grid">
           <div class="rf-field">
             <label for="rf-nev">Név <span class="rf-req" aria-hidden="true">*</span></label>
@@ -487,6 +443,7 @@ function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }
           <label for="rf-reszlet">Részletek, kérések</label>
           <textarea id="rf-reszlet" name="reszlet" rows="5" placeholder="Tervezett időpont, különleges kérések, egyéb tudnivalók…"></textarea>
         </div>
+        <p id="rf-error" class="rf-error" role="alert" hidden></p>
         <div class="rf-footer">
           <p class="rf-note"><span class="rf-req">*</span> kötelező mező · Válaszolunk 24 órán belül</p>
           <button type="submit" class="btn btn-gold btn-lg">Ajánlatkérés elküldése</button>
@@ -1165,13 +1122,15 @@ function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }
     display: grid;
     grid-template-columns: 1fr;
     gap: 20px;
-    align-items: center;
+    align-items: start;
   }
   @media (min-width: 900px) { .offer { grid-template-columns: 1.1fr .9fr; gap: 3rem; } }
 
   .offer h2 { color: #fff; text-align: left; margin: 4px 0 10px; font-size: 1.6rem; }
-  .offer p { color: #f3e3d4; font-size: .95rem; margin: 0 0 16px; }
+  .offer-text > p, .offer-special p { color: #f3e3d4; font-size: .95rem; margin: 0 0 16px; }
+  .offer-special { margin: 16px 0; }
   .offer-desc { white-space: pre-line; }
+  #napi-menu { scroll-margin-top: 80px; }
   .offer-validity { font-size: .82rem !important; color: rgba(255,255,255,.6) !important; margin: -8px 0 16px !important; }
 
   .daily-card {
@@ -1199,18 +1158,7 @@ function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }
     flex-shrink: 0;
   }
   .daily-sub { margin: 0 0 12px; color: var(--muted); font-size: .85rem; }
-  .daily-list { list-style: none; margin: 0; padding: 0; }
-  .daily-list li {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    padding: 8px 0;
-    border-bottom: 1px dashed var(--line);
-  }
-  .daily-list strong { font-family: var(--font-serif); color: var(--wine); }
-  .daily-dish { border-bottom: 1px dashed var(--line); padding-bottom: 6px; margin-bottom: 4px; }
-  .daily-dish strong { font-size: .92rem; }
-  .daily-note { margin: 12px 0 0; color: var(--muted); font-size: .78rem; }
+  .daily-note { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
 
   /* ===== EVENTS ===== */
   .events-photo {
@@ -1234,7 +1182,9 @@ function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }
     overflow: hidden;
     transition: max-height .45s ease;
   }
-  .rendezv-panel.open { max-height: 900px; }
+  .rendezv-panel.open { max-height: none; }
+  .rendezv-panel:not(.open) { visibility: hidden; }
+  .rf-error { color: var(--wine); margin: 0 0 12px; font-weight: 600; }
 
   .rendezv-form {
     background: var(--cream2);
@@ -1659,6 +1609,12 @@ function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }
     const tipusSel  = document.getElementById('rf-tipus')  as HTMLSelectElement | null;
     const egyebWrap = document.getElementById('rf-egyeb-wrap');
     const egyebInp  = document.getElementById('rf-egyeb')  as HTMLInputElement | null;
+    const formError = document.getElementById('rf-error')!;
+    const sendError = 'A küldés sikertelen. Kérjük, próbálja újra, vagy hívjon minket: +36 70 772 0291.';
+    const showError = (message: string) => {
+      formError.textContent = message;
+      formError.hidden = false;
+    };
 
     // Toggle kinyitás/becsukás
     if (toggleBtn && panel) {
@@ -1687,7 +1643,7 @@ function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }
         const tel      = (document.getElementById('rf-tel')    as HTMLInputElement).value.trim();
         const email    = (document.getElementById('rf-email')  as HTMLInputElement).value.trim();
         const tipus    = tipusSel?.value === 'Egyéb'
-                          ? (egyebInp?.value.trim() || 'Egyéb')
+                          ? (egyebInp?.value.trim() || '')
                           : (tipusSel?.value || '');
         const letszam  = (document.getElementById('rf-letszam')  as HTMLInputElement).value.trim();
         const kezdete  = (document.getElementById('rf-kezdete')  as HTMLInputElement).value;
@@ -1695,11 +1651,12 @@ function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }
         const reszlet  = (document.getElementById('rf-reszlet') as HTMLTextAreaElement).value.trim();
 
         if (!nev || !tel || !tipus) {
-          alert('Kérjük, töltse ki a kötelező mezőket (Név, Telefonszám, Rendezvény típusa).');
+          showError('Kérjük, töltse ki a kötelező mezőket.');
           return;
         }
 
         const btn = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
+        formError.hidden = true;
         btn.disabled = true;
         btn.textContent = 'Küldés…';
 
@@ -1717,11 +1674,15 @@ function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }
             }),
           });
 
-          if (!res.ok) throw new Error('API hiba');
+          const result = await res.json().catch(() => null) as { ok?: unknown; id?: unknown; error?: unknown } | null;
+          if (!res.ok || result?.ok !== true || typeof result.id !== 'number' || !Number.isSafeInteger(result.id) || result.id <= 0) {
+            showError(typeof result?.error === 'string' ? result.error : sendError);
+            return;
+          }
 
           // Siker: visszaigazolás a form helyén
           form.innerHTML = `
-            <div style="text-align:center;padding:2rem 1rem">
+            <div role="status" style="text-align:center;padding:2rem 1rem">
               <div style="font-size:2.5rem;margin-bottom:12px">✅</div>
               <p style="font-size:1.1rem;font-weight:700;color:var(--wine);font-family:Georgia,serif">
                 Köszönjük érdeklődését!
@@ -1733,9 +1694,10 @@ function groupBySub(items: MenuItem[]): { sub: string | null; rows: MenuItem[] }
             </div>
           `;
         } catch {
+          showError(sendError);
+        } finally {
           btn.disabled = false;
           btn.textContent = 'Ajánlatkérés elküldése';
-          alert('Hiba történt a küldés során. Kérjük, hívjon minket: +36 70 772 0291');
         }
       });
     }

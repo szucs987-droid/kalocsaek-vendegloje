@@ -6,18 +6,15 @@ import { cfEnv } from '../../../lib/env';
 const db = cfEnv.DB;
 
 let hours: any[] = [];
-let daily: any[] = [];
 let weekly: any[] = [];
 
 if (db) {
   try {
-    const [h, d, w] = await Promise.all([
+    const [h, w] = await Promise.all([
       db.prepare('SELECT * FROM opening_hours ORDER BY weekday').all(),
-      db.prepare('SELECT * FROM daily_offers ORDER BY weekday').all(),
       db.prepare('SELECT * FROM weekly_specials ORDER BY valid_from DESC LIMIT 10').all(),
     ]);
     hours = h.results as any[];
-    daily = d.results as any[];
     weekly = w.results as any[];
   } catch {}
 }
@@ -28,8 +25,13 @@ const DAY_NAMES = ['Vasárnap', 'Hétfő', 'Kedd', 'Szerda', 'Csütörtök', 'P�
   <div class="page-header">
     <div>
       <h1>Nyitvatartás & Ajánlatok</h1>
-      <p>Nyitvatartási idők, napi és heti ajánlatok kezelése</p>
+      <p>Nyitvatartási idők és külön ajánlatok kezelése</p>
     </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Napi és heti menü</h2>
+    <a class="btn btn-primary" href="/admin/schedule/menu">Menüszerkesztő megnyitása</a>
   </div>
 
   <!-- Opening Hours -->
@@ -59,47 +61,9 @@ const DAY_NAMES = ['Vasárnap', 'Hétfő', 'Kedd', 'Szerda', 'Csütörtök', 'P�
     </form>
   </div>
 
-  <!-- Daily Offers -->
-  <div class="card">
-    <h2 class="card-title">🍽️ Napi menü árak</h2>
-    <p style="color:var(--muted);font-size:.85rem;margin-bottom:16px">A tényleges napi ételt a Facebook-on, ill. a Heti ajánlat szekcióban érdemes közzétenni.</p>
-    <div id="daily-msg" class="alert" style="display:none"></div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Nap</th>
-            <th>Leves neve</th>
-            <th>Főétel neve</th>
-            <th>Leves + főétel (Ft)</th>
-            <th>Csak főétel (Ft)</th>
-            <th>Aktív</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {[1,2,3,4,5,6,0].map(day => {
-            const d = daily.find((r: any) => r.weekday === day) || { weekday: day, soup_name: '', main_name: '', price_full: 1990, price_main_only: 1590, is_active: 1 };
-            return (
-              <tr data-daily-day={day}>
-                <td style="font-weight:700;color:var(--wine)">{DAY_NAMES[day]}</td>
-                <td><input class="td-input" type="text" data-field="soup_name" value={d.soup_name || ''} placeholder="Leves neve" /></td>
-                <td><input class="td-input" type="text" data-field="main_name" value={d.main_name || ''} placeholder="Főétel neve" /></td>
-                <td><input class="td-input td-price" type="number" data-field="price_full" value={d.price_full ?? 1990} min="0" /></td>
-                <td><input class="td-input td-price" type="number" data-field="price_main_only" value={d.price_main_only ?? 1590} min="0" /></td>
-                <td><input type="checkbox" data-field="is_active" checked={!!d.is_active} /></td>
-                <td><button class="btn btn-sm btn-outline daily-save-btn">Ment</button></td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  </div>
-
   <!-- Weekly Specials -->
   <div class="card">
-    <h2 class="card-title">🌟 Heti ajánlatok</h2>
+    <h2 class="card-title">🌟 Külön ajánlatok</h2>
     <p style="color:var(--muted);font-size:.85rem;margin-bottom:16px">
       Az <strong>Aktív</strong> állapotú, érvényes dátumú ajánlat automatikusan megjelenik a publikus weboldalon.
       Egyszerre csak egy ajánlat jelenhet meg (a legfrissebb aktív, amelynek dátuma érvényes).
@@ -111,7 +75,7 @@ const DAY_NAMES = ['Vasárnap', 'Hétfő', 'Kedd', 'Szerda', 'Csütörtök', 'P�
       <div class="form-row">
         <div class="form-group">
           <label for="w-title">Cím *</label>
-          <input type="text" id="w-title" name="title" required placeholder="pl. Tavaszi heti menü" />
+          <input type="text" id="w-title" name="title" required placeholder="pl. Tavaszi ajánlat" />
         </div>
         <div class="form-group">
           <label for="w-from">Érvényes ettől *</label>
@@ -225,9 +189,6 @@ const DAY_NAMES = ['Vasárnap', 'Hétfő', 'Kedd', 'Szerda', 'Csütörtök', 'P�
   .time-input:disabled { opacity: .4; }
   .closed-label { display: flex; align-items: center; gap: 5px; font-size: .85rem; font-weight: 600; cursor: pointer; margin-left: auto; }
 
-  .td-input { width: 100%; border: 1px solid var(--line); border-radius: 5px; padding: 4px 7px; font-size: .85rem; background: var(--paper); }
-  .td-price { width: 80px; }
-
   .weekly-add { background: var(--cream2); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 8px; }
 </style>
 
@@ -263,33 +224,6 @@ const DAY_NAMES = ['Vasárnap', 'Hétfő', 'Kedd', 'Szerda', 'Csütörtök', 'P�
     hoursMsg.className = ok ? 'alert alert-success' : 'alert alert-error';
     hoursMsg.textContent = ok ? 'Nyitvatartás sikeresen mentve!' : 'Hiba a mentés során.';
     setTimeout(() => { hoursMsg.style.display = 'none'; }, 3000);
-  });
-
-  // ===== Daily Offers =====
-  const dailyMsg = document.getElementById('daily-msg')!;
-
-  document.querySelectorAll<HTMLButtonElement>('.daily-save-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const row = btn.closest('tr')!;
-      const day = Number(row.dataset.dailyDay);
-      const soup = (row.querySelector('[data-field="soup_name"]') as HTMLInputElement).value;
-      const main = (row.querySelector('[data-field="main_name"]') as HTMLInputElement).value;
-      const pf = Number((row.querySelector('[data-field="price_full"]') as HTMLInputElement).value);
-      const pm = Number((row.querySelector('[data-field="price_main_only"]') as HTMLInputElement).value);
-      const active = (row.querySelector('[data-field="is_active"]') as HTMLInputElement).checked ? 1 : 0;
-
-      btn.disabled = true; btn.textContent = '...';
-      const res = await fetch('/api/admin/schedule/daily', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ weekday: day, soup_name: soup, main_name: main, price_full: pf, price_main_only: pm, is_active: active }),
-      });
-      btn.disabled = false; btn.textContent = 'Ment';
-      dailyMsg.style.display = 'block';
-      dailyMsg.className = res.ok ? 'alert alert-success' : 'alert alert-error';
-      dailyMsg.textContent = res.ok ? `${['Vasárnap','Hétfő','Kedd','Szerda','Csütörtök','Péntek','Szombat'][day]} mentve!` : 'Hiba.';
-      setTimeout(() => { dailyMsg.style.display = 'none'; }, 2000);
-    });
   });
 
   // ===== Weekly Specials =====

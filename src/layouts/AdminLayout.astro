@@ -207,6 +207,9 @@ const { title = 'Admin', activeNav = '' } = Astro.props;
       <a href="/admin/menu" class={activeNav === 'menu' ? 'active' : ''}>
         <span class="ic">🍽️</span> Étlap
       </a>
+      <a href="/admin/schedule/menu" class={activeNav === 'lunch-menu' ? 'active' : ''}>
+        <span class="ic">📅</span> Napi és heti menü
+      </a>
       <a href="/admin/schedule" class={activeNav === 'schedule' ? 'active' : ''}>
         <span class="ic">🕐</span> Nyitvatartás / Ajánlatok
       </a>

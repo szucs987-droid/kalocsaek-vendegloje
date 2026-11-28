@@ -1,57 +1,75 @@
-// POST /api/inquiries — save event inquiry to D1
 export const prerender = false;
 
 import type { APIContext } from 'astro';
 import { cfEnv } from '../../lib/env';
 
+const unavailable = 'Most nem tudjuk fogadni az ajánlatkérést. Kérjük, próbálja újra, vagy hívjon minket: +36 70 772 0291.';
+const dateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
 export async function POST({ request }: APIContext) {
-  const db = cfEnv.DB;
-
-  let body: Record<string, any> = {};
+  let input: unknown;
   try {
-    body = await request.json();
+    input = await request.json();
   } catch {
-    return json({ error: 'Invalid JSON body.' }, 400);
+    return json({ error: 'Az ajánlatkérés adatai nem olvashatók.' }, 400);
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return json({ error: 'Az ajánlatkérés adatai nem olvashatók.' }, 400);
   }
 
-  const { name, phone, email, event_type, headcount, starts_at, ends_at, details } = body;
+  const body = input as Record<string, unknown>;
+  const value = (name: string) => typeof body[name] === 'string' ? body[name].trim() : '';
+  const name = value('name');
+  const phone = value('phone');
+  const email = value('email');
+  const eventType = value('event_type');
+  const startsAt = value('starts_at');
+  const endsAt = value('ends_at');
+  const details = value('details');
+  const headcount = body.headcount ?? null;
 
-  if (!name?.trim() || !phone?.trim() || !event_type?.trim()) {
-    return json({ error: 'Hiányzó kötelező mezők (name, phone, event_type).' }, 400);
+  if (!name || !phone || !eventType) {
+    return json({ error: 'Kérjük, adja meg a nevét, telefonszámát és a rendezvény típusát.' }, 400);
+  }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return json({ error: 'Kérjük, adjon meg érvényes e-mail-címet.' }, 400);
+  }
+  if (headcount !== null && (typeof headcount !== 'number' || !Number.isInteger(headcount) || headcount < 1 || headcount > 500)) {
+    return json({ error: 'A létszám 1 és 500 közötti egész szám lehet.' }, 400);
+  }
+  if ([startsAt, endsAt].some(date => date && !isLocalDateTime(date)) || (startsAt && endsAt && endsAt <= startsAt)) {
+    return json({ error: 'Kérjük, ellenőrizze a rendezvény időpontjait. A befejezés legyen a kezdés után.' }, 400);
   }
 
-  // If DB is not available (local dev without wrangler), still return success
-  // so the public form works even without a DB binding.
+  const db = cfEnv.DB;
   if (!db) {
-    console.warn('[inquiries] DB binding not available — inquiry not persisted.');
-    return json({ ok: true, id: null, warning: 'DB not available' });
+    console.error('[inquiries] Missing DB binding');
+    return json({ error: unavailable }, 503);
   }
 
   try {
-    const result = await db.prepare(`
-      INSERT INTO event_inquiries (name, phone, email, event_type, headcount, starts_at, ends_at, details)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).bind(
-      name.trim(),
-      phone.trim(),
-      email?.trim() || null,
-      event_type.trim(),
-      headcount ? Number(headcount) : null,
-      starts_at || null,
-      ends_at || null,
-      details?.trim() || null,
-    ).run();
+    const result = await db.prepare(
+      'INSERT INTO event_inquiries (name, phone, email, event_type, headcount, starts_at, ends_at, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(name, phone, email || null, eventType, headcount, startsAt || null, endsAt || null, details || null).run();
 
-    return json({ ok: true, id: result.meta.last_row_id });
-  } catch (err: any) {
-    console.error('[inquiries] DB error:', err);
-    return json({ error: 'Adatbázis hiba.', detail: err?.message }, 500);
+    const id = result.meta.last_row_id;
+    if (!result.success || result.meta.changes !== 1 || !Number.isSafeInteger(id) || id <= 0) {
+      console.error('[inquiries] Insert did not confirm a saved row');
+      return json({ error: unavailable }, 503);
+    }
+    return json({ ok: true, id }, 201);
+  } catch (error) {
+    console.error('[inquiries] Insert failed', error);
+    return json({ error: unavailable }, 503);
   }
 }
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
+function isLocalDateTime(value: string) {
+  if (!dateTime.test(value)) return false;
+  const date = new Date(value + 'Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 16) === value;
+}
+
+function json(body: unknown, status: number) {
+  return Response.json(body, { status });
 }

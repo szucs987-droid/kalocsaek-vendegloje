@@ -1,0 +1,44 @@
+---
+import { formatMenuDate, formatMenuWeek, hasDay, shiftDate, weekdayNames, wholeFt, type LunchWeek } from '../lib/lunch-menu';
+
+interface Props {
+  week: LunchWeek;
+  start: string;
+  title: string;
+  expanded?: boolean;
+}
+const { week, start, title, expanded = false } = Astro.props;
+---
+<details class="lunch-week" open={expanded}>
+  <summary><strong>{title}</strong><span>{formatMenuWeek(start)}</span></summary>
+  <div class="week-days">
+    {week.map((day, index) => hasDay(day) && (
+      <article>
+        <h3>{weekdayNames[index]} · <time datetime={shiftDate(start, index)}>{formatMenuDate(shiftDate(start, index))}</time></h3>
+        <p><strong>Leves</strong> {day.soup.name}</p>
+        <ul>
+          {day.mains.map((main, mainIndex) => (
+            <li>
+              <span>{['A', 'B', 'C'][mainIndex]}. {main.name}</span>
+              <small>{wholeFt.format(main.priceMain!)} Ft önállóan · {wholeFt.format(main.priceFull!)} Ft levessel</small>
+            </li>
+          ))}
+        </ul>
+      </article>
+    ))}
+  </div>
+</details>
+<style>
+  .lunch-week { margin: 12px 0; border: 1px solid currentColor; border-radius: 10px; text-align: left; }
+  summary { cursor: pointer; padding: 10px 14px; }
+  summary span { margin-inline-start: 8px; font-size: .86em; }
+  .week-days { padding: 0 14px 12px; }
+  article { padding: 10px 0; }
+  article + article { border-top: 1px solid currentColor; }
+  h3, p { margin: 0 0 4px; }
+  h3 { font-size: .96rem; }
+  p, li { font-size: .90rem; overflow-wrap: anywhere; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding-top: 3px; }
+  small { display: block; }
+</style>

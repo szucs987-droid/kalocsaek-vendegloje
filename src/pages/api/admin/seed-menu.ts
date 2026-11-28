@@ -33,12 +33,12 @@ const ITEMS: M[] = [
   { category: 'Levesek', name: 'Harcsa halászlé bográcsban',        description: 'Afrikai harcsafilével',                    price_display: p(3350),  price_min: 3350,  sort_order: 7,  allergens: '9,15' },
 
   // ── SÜLTES TÁLAK – 2 személyes ──────────────────────────────────────────
-  { category: 'Sültes tálak', subcategory: '2 személyes', name: 'Szerelmes tál', description: 'Háromféle töltött/rántott csirkemell, steak burgonya, rizs',                                                              price_display: p(9350),  price_min: 9350,  sort_order: 1,  allergens: '1,2,7' },
+  { category: 'Sültes tálak', subcategory: '2 személyes', name: 'Szerelmes tál', description: 'Háromféle töltött/rántott csirkemell, steak burgonya, rizs',                                                              price_display: p(9350),  price_min: 9350,  sort_order: 1,  allergens: '1,2,6,7' },
   { category: 'Sültes tálak', subcategory: '2 személyes', name: 'Csülök tál',    description: 'Egészben sült füstölt csülök, lilakáposzta, mézes alma, steak burgonya',                                                  price_display: p(9350),  price_min: 9350,  sort_order: 2,  allergens: '15,16' },
   { category: 'Sültes tálak', subcategory: '2 személyes', name: 'Kacsa tál',     description: 'Rozé kacsamell, konfitált comb, lilakáposzta, mézes alma, steak burgonya',                                                price_display: p(9950),  price_min: 9950,  sort_order: 3,  allergens: '15' },
 
   // ── SÜLTES TÁLAK – 4 személyes ──────────────────────────────────────────
-  { category: 'Sültes tálak', subcategory: '4 személyes', name: '1957 Retró tál', description: 'Rántott gomba, sajt, szezámos szelet, cordon bleu, csirke steak, burgonya, rizs',                                        price_display: p(18250), price_min: 18250, sort_order: 4,  allergens: '1,2,7' },
+  { category: 'Sültes tálak', subcategory: '4 személyes', name: '1957 Retró tál', description: 'Rántott gomba, sajt, szezámos szelet, cordon bleu, csirke steak, burgonya, rizs',                                        price_display: p(18250), price_min: 18250, sort_order: 4,  allergens: '1,2,4,6,7' },
   { category: 'Sültes tálak', subcategory: '4 személyes', name: 'Családi tál',    description: 'Rántott csirkemell, sajt, mátrai borzas, cigánypecsenye, kanász király lakomája, burgonya, rizs',                        price_display: p(19900), price_min: 19900, sort_order: 5,  allergens: '1,2,7,15,16' },
   { category: 'Sültes tálak', subcategory: '4 személyes', name: 'Kalocsa tál',    description: 'Séf gomba, hagymakarika, cordon bleu, pelyhes pipi, tomahawk, füstölt csülök, kacsacomb, burgonya, mártogatósok',        price_display: p(22900), price_min: 22900, sort_order: 6,  allergens: '1,2,7,15' },
 
@@ -135,7 +135,7 @@ const ITEMS: M[] = [
   { category: 'Saláták, savanyúk', name: 'Vegyes vágott',           price_display: p(850),  price_min: 850,  sort_order: 4,  allergens: null },
   { category: 'Saláták, savanyúk', name: 'Csípős almapaprika',      price_display: p(850),  price_min: 850,  sort_order: 5,  allergens: null },
   { category: 'Saláták, savanyúk', name: 'Uborkasaláta',            price_display: p(850),  price_min: 850,  sort_order: 6,  allergens: null },
-  { category: 'Saláták, savanyúk', name: 'Tejfölös uborkasaláta',   price_display: p(950),  price_min: 950,  sort_order: 7,  allergens: null },
+  { category: 'Saláták, savanyúk', name: 'Tejfölös uborkasaláta',   price_display: p(950),  price_min: 950,  sort_order: 7,  allergens: '2' },
   { category: 'Saláták, savanyúk', name: 'Párolt lilakáposzta',     price_display: p(950),  price_min: 950,  sort_order: 8,  allergens: null },
   { category: 'Saláták, savanyúk', name: 'Paradicsomsaláta',        price_display: p(1250), price_min: 1250, sort_order: 9,  allergens: null },
   { category: 'Saláták, savanyúk', name: 'Coleslaw saláta',         price_display: p(1350), price_min: 1350, sort_order: 10, allergens: '16' },

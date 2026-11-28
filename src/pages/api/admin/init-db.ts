@@ -5,6 +5,7 @@ export const prerender = false;
 
 import type { APIContext } from 'astro';
 import { cfEnv } from '../../../lib/env';
+import lunchMenuSchema from '../../../db/migrations/0003_lunch_menu_weeks.sql?raw';
 
 const SQL = `
 CREATE TABLE IF NOT EXISTS menu_items (
@@ -123,7 +124,7 @@ export async function GET(_ctx: APIContext) {
 
   try {
     // D1 does not support multi-statement exec reliably — run each statement individually
-    const statements = SQL
+    const statements = (SQL + lunchMenuSchema)
       .split(';')
       .map((s) => s.trim())
       .filter((s) => s.length > 0 && !s.startsWith('--'));

@@ -1,0 +1,39 @@
+---
+import { wholeFt, type LunchDay } from '../lib/lunch-menu';
+
+interface Props { day: LunchDay }
+const { day } = Astro.props;
+---
+<ul class="lunch-dishes">
+  <li>
+    {day.soup.photo && <img src={day.soup.photo} alt={day.soup.name} loading="lazy" decoding="async" width="112" height="84" />}
+    <div>
+      <span class="lunch-label">Leves</span>
+      <strong>{day.soup.name}</strong>
+    </div>
+  </li>
+  {day.mains.map((main, index) => (
+    <li>
+      {main.photo && <img src={main.photo} alt={main.name} loading="lazy" decoding="async" width="112" height="84" />}
+      <div>
+        <span class="lunch-label">Főétel {['A', 'B', 'C'][index]}</span>
+        <strong>{main.name}</strong>
+        <dl class="lunch-prices">
+          <div><dt>Csak főétel</dt><dd>{main.priceMain === null ? '–' : wholeFt.format(main.priceMain) + ' Ft'}</dd></div>
+          <div><dt>Levessel</dt><dd>{main.priceFull === null ? '–' : wholeFt.format(main.priceFull) + ' Ft'}</dd></div>
+        </dl>
+      </div>
+    </li>
+  ))}
+</ul>
+<style>
+  .lunch-dishes { list-style: none; margin: 0 0 16px; padding: 0; }
+  .lunch-dishes li { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; }
+  .lunch-dishes li + li { border-top: 1px solid var(--line); }
+  .lunch-dishes img { width: min(28%, 112px); height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+  .lunch-label { display: block; color: var(--muted); font-size: .78rem; }
+  strong { display: block; font-family: Georgia, serif; color: var(--wine); overflow-wrap: anywhere; }
+  .lunch-prices { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 5px 0 0; font-size: .82rem; }
+  .lunch-prices div { display: flex; align-items: baseline; gap: 5px; }
+  dd { margin: 0; font-weight: 700; white-space: nowrap; }
+</style>

@@ -1,0 +1,264 @@
+---
+export const prerender = false;
+
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import LunchDishes from '../../../components/LunchDishes.astro';
+import LunchDishFields from '../../../components/LunchDishFields.astro';
+import LunchWeek from '../../../components/LunchWeek.astro';
+import { cfEnv } from '../../../lib/env';
+import { facebookText, formatMenuDate, formatMenuWeek, hasDay, isCalendarDate, mondayOf, shiftDate, todayInBudapest, weekdayIndex, weekdayNames, type LunchWeek as Week } from '../../../lib/lunch-menu';
+import { emptyWeek, getWeek, readWeekForm, saveDraft, setPublication, validateWeek } from '../../../lib/lunch-menu-store';
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+const today = todayInBudapest();
+const thisWeek = mondayOf(today);
+const chosen = Astro.url.searchParams.get('week') || thisWeek;
+const weekStart = isCalendarDate(chosen) && chosen >= '0001-01-08' && chosen <= '9999-12-20' ? mondayOf(chosen) : thisWeek;
+const editorUrl = '/admin/schedule/menu?week=' + weekStart;
+const preview = Astro.url.searchParams.has('preview');
+const notice = Astro.url.searchParams.get('notice');
+const notices: Record<string, string> = {
+  saved: 'A piszkozat mentve.',
+  published: 'A heti menü közzétéve.',
+  unpublished: 'A közzététel visszavonva. A piszkozat a szerkesztőben maradt.',
+};
+
+const db = cfEnv.DB;
+const cloudName = cfEnv.CLOUDINARY_CLOUD_NAME || '';
+const uploadPreset = cfEnv.CLOUDINARY_UPLOAD_PRESET || '';
+let draft = emptyWeek();
+let published: Week | null = null;
+let revision = 0;
+let error = '';
+let available = false;
+const conflict = 'A hetet időközben módosították. Nyisd meg újra a szerkesztőt, és ellenőrizd a frissebb változatot.';
+const failure = 'A menüszerkesztő most nem éri el az adatbázist. Próbáld újra később.';
+
+if (db) {
+  try {
+    const row = await getWeek(db, weekStart);
+    available = true;
+    if (row) {
+      draft = JSON.parse(row.draft_json) as Week;
+      published = row.published_json ? JSON.parse(row.published_json) as Week : null;
+      revision = row.revision;
+    }
+    if (Astro.request.method === 'POST') {
+      const form = await Astro.request.formData();
+      const action = form.get('action');
+      const submittedRevision = form.get('revision');
+      if (submittedRevision !== String(revision)) {
+        error = conflict;
+      } else if (action === 'save' || action === 'preview') {
+        draft = readWeekForm(form);
+        error = validateWeek(draft);
+        if (!error) {
+          const saved = await saveDraft(db, weekStart, draft, revision);
+          if (saved !== null) return Astro.redirect(editorUrl + (action === 'preview' ? '&preview=1' : '&notice=saved'), 303);
+          error = conflict;
+        }
+      } else if (action === 'publish' || action === 'unpublish') {
+        const publish = action === 'publish';
+        error = publish ? validateWeek(draft, true) : '';
+        if (!error) {
+          const updated = await setPublication(db, weekStart, revision, publish);
+          if (updated !== null) return Astro.redirect(editorUrl + (publish ? '&notice=published' : '&notice=unpublished'), 303);
+          error = conflict;
+        }
+      } else {
+        error = 'Ismeretlen művelet.';
+      }
+    }
+  } catch (cause) {
+    console.error('[lunch menu] Editor operation failed', cause);
+    error = failure;
+  }
+} else {
+  error = failure;
+}
+if (error) Astro.response.status = error === conflict ? 409 : error === failure ? 503 : 400;
+const hasUnpublishedEdits = Boolean(published && JSON.stringify(published) !== JSON.stringify(draft));
+const previewError = preview ? validateWeek(draft, true) : '';
+---
+<AdminLayout title="Napi és heti menü" activeNav="lunch-menu">
+  <div class="page-header">
+    <div>
+      <h1>{preview ? 'Menü előnézete' : 'Napi és heti menü'}</h1>
+      <p>{formatMenuWeek(weekStart)}</p>
+    </div>
+    {preview && <a class="btn btn-outline" href={editorUrl}>Vissza a szerkesztőhöz</a>}
+  </div>
+
+  {error && <p class="alert alert-error" role="alert">{error} {error === conflict && <a href={editorUrl}>Szerkesztő újranyitása</a>}</p>}
+  {notice && Object.hasOwn(notices, notice) && !error && <p class="alert alert-success" role="status">{notices[notice]}</p>}
+
+  {available && (preview ? (
+    <>
+      <div class="card">
+        <h2 class="card-title">Vendégoldali előnézet</h2>
+        {previewError && <p class="alert alert-error">{previewError}</p>}
+        {draft.some(hasDay) && <LunchWeek week={draft} start={weekStart} title="Heti nézet" expanded />}
+        <div class="preview-days">
+          {draft.map((day, index) => hasDay(day) && (
+            <article>
+              <h3>{weekdayNames[index]} · {formatMenuDate(shiftDate(weekStart, index))}</h3>
+              <LunchDishes day={day} />
+            </article>
+          ))}
+        </div>
+        <form action={editorUrl + '&preview=1'} method="post" class="editor-actions">
+          <input type="hidden" name="revision" value={revision} />
+          <button class="btn btn-primary" type="submit" name="action" value="publish" disabled={Boolean(previewError) || error === conflict}>Heti menü közzététele</button>
+        </form>
+      </div>
+    </>
+  ) : (
+    <>
+      <div class="card editor-tools">
+        <div class="week-links">
+          <a class="btn btn-sm btn-outline" href={'?week=' + shiftDate(weekStart, -7)}>Előző hét</a>
+          <a class="btn btn-sm btn-outline" href={'?week=' + thisWeek}>Aktuális hét</a>
+          <a class="btn btn-sm btn-outline" href={'?week=' + shiftDate(weekStart, 7)}>Következő hét</a>
+        </div>
+        <form action="/admin/schedule/menu" method="get" class="week-links">
+          <label for="week-date">Ugrás dátumra</label>
+          <input id="week-date" type="date" name="week" value={weekStart} required />
+          <button class="btn btn-sm btn-outline" type="submit">Megnyitás</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2 class="card-title">Heti menü szerkesztése</h2>
+        <p class="editor-note">
+          {published ? (hasUnpublishedEdits ? 'Közzétéve. A piszkozat módosításai a következő közzétételkor jelennek meg.' : 'Közzétéve.') : 'Piszkozat. A vendégoldalon a közzététel után jelenik meg.'}
+          A menü nélküli napokat hagyd üresen.
+        </p>
+        <form action={editorUrl} method="post" id="lunch-editor" data-cloud-name={cloudName} data-upload-preset={uploadPreset}>
+          <input type="hidden" name="revision" value={revision} />
+          {draft.map((day, index) => (
+            <details class="editor-day" open={index === (weekStart === thisWeek ? weekdayIndex(today) : 0) || Boolean(error)}>
+              <summary><strong>{weekdayNames[index]}</strong> <span>{formatMenuDate(shiftDate(weekStart, index))}</span>{hasDay(day) && <span class="complete-day">Kitöltve</span>}</summary>
+              <div class="dish-grid">
+                <LunchDishFields field={'soup-' + index} title="Leves" dish={day.soup} canUpload={Boolean(cloudName && uploadPreset)} />
+                {day.mains.map((main, mainIndex) => (
+                  <LunchDishFields field={'main-' + index + '-' + mainIndex} title={'Főétel ' + ['A', 'B', 'C'][mainIndex]} dish={main} canUpload={Boolean(cloudName && uploadPreset)} />
+                ))}
+              </div>
+            </details>
+          ))}
+          <div class="editor-actions">
+            <button class="btn btn-outline" type="submit" name="action" value="save" disabled={error === conflict}>Piszkozat mentése</button>
+            <button class="btn btn-gold" type="submit" name="action" value="preview" disabled={error === conflict}>Mentés és előnézet</button>
+          </div>
+        </form>
+      </div>
+
+      {published && (
+        <div class="card">
+          <h2 class="card-title">Facebook-poszt</h2>
+          <label for="facebook-period">Melyik menüt másolod?</label>
+          <select id="facebook-period">
+            <option data-post={facebookText(published, weekStart)}>Teljes hét</option>
+            {published.map((day, index) => hasDay(day) && (
+              <option data-post={facebookText(published!, weekStart, index)}>{weekdayNames[index]} · {formatMenuDate(shiftDate(weekStart, index))}</option>
+            ))}
+          </select>
+          <textarea id="facebook-text" aria-label="Facebook-poszt szövege" rows="8" readonly>{facebookText(published, weekStart)}</textarea>
+          <div class="editor-actions">
+            <button type="button" class="btn btn-outline" id="facebook-copy">Szöveg másolása</button>
+            <p id="facebook-status" role="status"></p>
+          </div>
+        </div>
+        <form method="post" action={editorUrl}>
+          <input type="hidden" name="revision" value={revision} />
+          <button class="btn btn-outline" type="submit" name="action" value="unpublish" disabled={error === conflict}>Közzététel visszavonása</button>
+        </form>
+      )}
+    </>
+  ))}
+</AdminLayout>
+
+<style>
+  .editor-tools, .week-links, .editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .editor-tools { justify-content: space-between; }
+  .editor-note { color: var(--muted); margin-bottom: 12px; font-size: .9rem; }
+  .editor-day { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
+  .editor-day summary { padding: 12px; cursor: pointer; color: var(--wine); }
+  .editor-day summary span { font-size: .85rem; margin-left: 6px; }
+  .complete-day { color: var(--muted); }
+  .dish-grid, .preview-days { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 10px; }
+  .dish-grid { padding: 0 12px 12px; }
+  .preview-days article { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .editor-actions { margin-top: 12px; }
+  #facebook-text { display: block; width: 100%; margin-top: 8px; padding: 8px; resize: vertical; font: inherit; }
+  button:disabled { cursor: not-allowed; opacity: .65; }
+</style>
+
+<script>
+  const editor = document.querySelector<HTMLFormElement>('#lunch-editor');
+  if (editor) {
+    let uploads = 0;
+    const buttons = editor.querySelectorAll<HTMLButtonElement>('button[type="submit"]:not([disabled])');
+
+    editor.querySelectorAll<HTMLInputElement>('[data-photo-file]').forEach(input => {
+      input.addEventListener('change', async () => {
+        const file = input.files?.[0];
+        const dish = input.closest('[data-dish]');
+        const url = dish?.querySelector<HTMLInputElement>('[data-photo-url]');
+        const status = dish?.querySelector<HTMLElement>('[data-photo-status]');
+        if (!file || !url || !status) return;
+
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
+          status.textContent = 'JPG, PNG vagy WebP képet válassz, legfeljebb 10 MB méretben.';
+          input.value = '';
+          return;
+        }
+
+        const data = new FormData();
+        data.set('file', file);
+        data.set('upload_preset', editor.dataset.uploadPreset || '');
+        uploads++;
+        input.disabled = true;
+        buttons.forEach(button => { button.disabled = true; });
+        status.textContent = 'Feltöltés…';
+        try {
+          const cloud = encodeURIComponent(editor.dataset.cloudName || '');
+          const response = await fetch('https://api.cloudinary.com/v1_1/' + cloud + '/image/upload', { method: 'POST', body: data });
+          const photo = await response.json() as { secure_url?: string };
+          if (!response.ok || !photo.secure_url?.startsWith('https://')) throw new Error('Upload failed');
+          url.value = photo.secure_url;
+          status.textContent = 'A kép feltöltve. A menü mentésével kapcsolhatod a fogáshoz.';
+        } catch {
+          status.textContent = 'A feltöltés sikertelen. Próbáld újra.';
+        } finally {
+          uploads--;
+          input.value = '';
+          input.disabled = false;
+          if (uploads === 0) buttons.forEach(button => { button.disabled = false; });
+        }
+      });
+    });
+    editor.addEventListener('submit', event => {
+      if (uploads > 0) event.preventDefault();
+    });
+  }
+
+  const period = document.getElementById('facebook-period');
+  const post = document.querySelector<HTMLTextAreaElement>('#facebook-text');
+  const copy = document.querySelector<HTMLButtonElement>('#facebook-copy');
+  const status = document.querySelector<HTMLElement>('#facebook-status');
+  if (period instanceof HTMLSelectElement && post && copy && status) {
+    period.addEventListener('change', () => {
+      post.value = period.selectedOptions[0]?.dataset.post || '';
+      status.textContent = '';
+    });
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(post.value);
+        status.textContent = 'A szöveg a vágólapon van.';
+      } catch {
+        post.select();
+        status.textContent = 'A szöveg kijelölve. Másold a szokásos billentyűparanccsal.';
+      }
+    });
+  }
+</script>
